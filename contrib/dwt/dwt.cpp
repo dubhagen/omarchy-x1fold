@@ -1,5 +1,5 @@
-// Sets libinput's disable-while-typing timeout. Hyprland 0.56 only exposes
-// the on/off switch. The long pause (default 500 ms, range 100–5000) is what
+// Sets libinput's disable-while-typing timeout. Hyprland only exposes the
+// on/off switch. The long pause (default 500 ms, range 100–5000) is what
 // runs after typing has started. The first key of a gap stays at libinput's
 // fixed 200 ms latch; that one is not configurable.
 //
@@ -20,8 +20,8 @@
 
 static constexpr uint32_t DWT_TIMEOUT_MS = 1500;
 
-static HANDLE                    g_handle = nullptr;
-static SP<SHyprCtlCommand>       g_cmd;
+static HANDLE                         g_handle = nullptr;
+static SP<IPC::Socket1::SCommand> g_cmd;
 
 static CInputManager* input_manager() {
     // dlopen(nullptr) is the main program, which owns the live manager.
@@ -74,11 +74,10 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         return {"x1fold-dwt", "disabled, Hyprland changed; run setup.sh to rebuild", "dubhagen", "1"};
     }
 
-    SHyprCtlCommand cmd;
-    cmd.name  = "x1folddwt";
-    cmd.exact = true;
-    cmd.fn    = [](eHyprCtlOutputFormat, std::string) { return apply_timeout(); };
-    g_cmd     = HyprlandAPI::registerHyprCtlCommand(handle, cmd);
+    IPC::Socket1::SCommand cmd;
+    cmd.name    = "x1folddwt";
+    cmd.handler = [](const IPC::Socket1::SRequest&) { return IPC::Socket1::SResponse{apply_timeout()}; };
+    g_cmd       = HyprlandAPI::registerHyprCtlCommand(handle, cmd);
 
     apply_timeout();
 

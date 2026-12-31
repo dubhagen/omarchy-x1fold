@@ -29,14 +29,17 @@ Install the ThinkPad X1 Fold 16 plugin into Omarchy.
 Usage: ./setup.sh [options]
 
   --boot              Also install the Bluetooth-at-LUKS initramfs hook,
-                      folio-keyboard disable-while-typing, and the Active
-                      Pen click rule (needs sudo in a terminal)
+                      the portrait disk-unlock prompt bias, folio-keyboard
+                      disable-while-typing, and the Active Pen click rule
+                      (needs sudo in a terminal)
   --uninstall         Remove keybindings, menu entries, and the CLI link.
                       A symlink at the plugin path is removed. A checkout
                       that is already that path is left in place, so
                       omarchy plugin remove can delete it afterwards.
                       Does not delete the dubhagen.* overlay, dock, and
                       power clones, or ~/.local/bin/x1fold-battery-status.
+                      When this install owns the Voxtype settings link,
+                      point it back at the packaged panel.
   --no-shell-restart  Skip \`omarchy restart shell\`
   -h, --help          Show this help
 
@@ -44,10 +47,13 @@ Default install:
   use this repo as ~/.config/omarchy/plugins/${PLUGIN_ID}
   (symlink a separate checkout; leave an omarchy plugin add checkout in place)
   enable the bar widget, keybindings, on-screen keyboard, layer rules, menu
-  refresh dubhagen.* clones of the stock overlays, the dock, and the power
-  widget, then apply the clamshell inset and the dual-battery command. These
+  refresh dubhagen.* clones of the stock overlays, the password dialog,
+  the dock, and the power widget, then apply the clamshell inset and the
+  dual-battery command. These
   ids are the publisher's, so the install does not take a clone in your own
   user namespace.
+  When the Voxtype settings plugin is the packaged link, keep an inset
+  copy so that window stays in the clamshell viewport.
 EOF
 }
 
@@ -436,6 +442,7 @@ install_publisher_clones() {
   install_owned_clone omarchy.clipboard overlay Clipboard.qml
   install_owned_clone omarchy.emojis overlay Emojis.qml
   install_owned_clone omarchy.dock overlay AppGrid.qml
+  install_owned_clone omarchy.polkit overlay PolkitAgent.qml
   install_owned_clone omarchy.power power
 }
 
@@ -614,6 +621,7 @@ install_boot() {
   sudo install -m 755 "$REPO/initcpio/install/bluetoothkbd-stop" /etc/initcpio/install/bluetoothkbd-stop
   sudo install -m 755 "$REPO/initcpio/hooks/bluetoothkbd-stop" /etc/initcpio/hooks/bluetoothkbd-stop
   sudo install -m 644 "$REPO/initcpio/zz-x1fold-bluetooth.conf" /etc/mkinitcpio.conf.d/zz-x1fold-bluetooth.conf
+  sudo install -m 755 "$REPO/initcpio/install/x1fold-splash" /etc/initcpio/install/x1fold-splash
   sudo mkdir -p /etc/libinput /etc/udev/hwdb.d /etc/udev/rules.d
   sudo install -m 644 "$REPO/contrib/libinput-x1fold.quirks" /etc/libinput/local-overrides.quirks
   sudo install -m 644 "$REPO/contrib/udev-x1fold-touchpad.hwdb" /etc/udev/hwdb.d/71-x1fold-touchpad.hwdb
@@ -639,8 +647,21 @@ install_boot() {
   log "Bluetooth keyboard hook installed. Reboot to use it at the LUKS prompt."
 }
 
+install_voxtype_settings() {
+  local refresh="$REPO/contrib/voxtype/refresh-settings"
+  [[ -x $refresh ]] || die "missing ${refresh}"
+  if (( RESTART_SHELL )); then
+    "$refresh"
+  else
+    "$refresh" --restart-shell
+  fi
+}
+
 do_uninstall() {
   log "removing desktop integration"
+  if [[ -x $REPO/contrib/voxtype/refresh-settings ]]; then
+    "$REPO/contrib/voxtype/refresh-settings" --restore
+  fi
   pkill -x wvkbd-deskintl >/dev/null 2>&1 || true
   strip_marked_lua "$HYPR/bindings.lua"
   strip_marked_lua "$HYPR/autostart.lua"
@@ -681,12 +702,20 @@ if (( UNINSTALL )); then
   exit 0
 fi
 
+# One clone, without refreshing the others. Used when a single surface needs
+# the inset and a full ./setup.sh would rewrite every publisher clone.
+if [[ ${X1FOLD_SETUP_ONLY:-} == polkit ]]; then
+  install_owned_clone omarchy.polkit overlay PolkitAgent.qml
+  exit 0
+fi
+
 log "installing ${PLUGIN_ID} from $REPO"
 install_plugin_link
 install_wvkbd
 install_desktop
 enable_plugin
 install_publisher_clones
+install_voxtype_settings
 
 if (( BOOT )); then
   install_boot

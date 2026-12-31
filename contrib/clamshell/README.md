@@ -17,6 +17,7 @@ user.
 | `omarchy.osd`          | `dubhagen.osd`             | `Osd.qml`          |
 | `omarchy.clipboard`    | `dubhagen.clipboard`       | `Clipboard.qml`    |
 | `omarchy.emojis`       | `dubhagen.emojis`          | `Emojis.qml`       |
+| `omarchy.polkit`       | `dubhagen.polkit`          | `PolkitAgent.qml`  |
 
 Each clone gets `ClamshellBounds.qml` and a `.x1fold-clone` marker. Omarchy
 4.5 draws these overlays with `OverlayWindow`, which stays blank until the
@@ -24,6 +25,11 @@ window is the full screen, so the patch swaps in `ClamshellOverlay` and sets
 `insetBottom` from x1fold state. Tablet mode keeps a full-screen surface.
 Clamshell top-anchors it to the visible OLED half. The shell keeps routing
 `omarchy.menu` / `image-selector` / `osd` IPC to the enabled clone.
+
+The password dialog is a `PanelWindow`, and the shell does not publish the
+polkit agent where another plugin can move it. The patch replaces that
+window's fill anchors. The card stays `centerIn`, so it centers in the
+visible half.
 
 `Menu.qml` fills Apps from `DesktopEntries` when
 `shell.appLibrary.sortedEntries()` returns rows whose `entry` objects

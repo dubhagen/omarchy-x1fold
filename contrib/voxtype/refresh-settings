@@ -1,0 +1,241 @@
+#!/usr/bin/env bash
+# Keep the Voxtype settings window inside the clamshell viewport.
+#
+# The packaged panel is a full-screen Overlay, and Hyprland layer rules cannot
+# inset it. This copies that plugin into ~/.local/share/x1fold, runs the
+# clamshell patch on the settings PanelWindow only, and points the user plugin
+# symlink at the copy. A directory or a link this install does not own is left
+# alone, so Voxtype's "older copy" banner stays quiet (the link is foreign,
+# not a hand copy). Meetings and history are not patched.
+#
+# The copy is replaced only when the packaged tree changes. The shell addresses
+# the panel by the plugin symlink, and it keeps the already compiled component
+# for that path, so a retargeted link is picked up by restarting the shell.
+# An Omarchy update that does not touch Voxtype does not restart it.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+PATCH="$REPO/contrib/clamshell/patch.py"
+HOOK_SRC="$REPO/contrib/voxtype/zz-x1fold-voxtype-settings.hook"
+PLUGIN_ID="io.voxtype.settings"
+TREE_ROOT="${HOME}/.local/share/x1fold/voxtype-settings"
+LINK="${HOME}/.config/omarchy/plugins/${PLUGIN_ID}"
+HOOK_DST="${HOME}/.config/omarchy/hooks/post-update.d/zz-x1fold-voxtype-settings.hook"
+MARKER=".x1fold-voxtype"
+FALLBACK_PACKAGED="/usr/share/voxtype/omarchy-plugin/${PLUGIN_ID}"
+
+RESTART_SHELL=0
+RESTORE=0
+
+log() { printf '==> %s\n' "$*"; }
+warn() { printf 'refresh-settings: %s\n' "$*" >&2; }
+
+usage() {
+  cat <<EOF
+Usage: refresh-settings [--restart-shell] [--restore]
+
+  --restart-shell  Restart the Omarchy shell when the inset copy changes
+  --restore        Point the plugin link back at the packaged panel and remove the copy
+EOF
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    --restart-shell) RESTART_SHELL=1; shift ;;
+    --reload) RESTART_SHELL=1; shift ;; # older hook name
+    --restore) RESTORE=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) warn "unknown option: $1"; usage >&2; exit 2 ;;
+  esac
+done
+
+packaged_dir() {
+  local reported=""
+  if command -v voxtype >/dev/null 2>&1; then
+    reported="$(voxtype setup omarchy --status --json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except json.JSONDecodeError:
+    raise SystemExit(0)
+path = data.get("packaged_dir") or ""
+if path and path != "null":
+    print(path)
+' || true)"
+  fi
+  if [[ -n $reported && -d $reported ]]; then
+    printf '%s\n' "$reported"
+  elif [[ -d $FALLBACK_PACKAGED ]]; then
+    printf '%s\n' "$FALLBACK_PACKAGED"
+  fi
+}
+
+tree_hash() {
+  python3 - "$1" <<'PY'
+import hashlib
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+digest = hashlib.sha256()
+for path in sorted(p for p in root.rglob("*") if p.is_file()):
+    digest.update(path.relative_to(root).as_posix().encode())
+    digest.update(b"\0")
+    digest.update(path.read_bytes())
+    digest.update(b"\0")
+print(digest.hexdigest())
+PY
+}
+
+install_hook() {
+  [[ -f $HOOK_SRC ]] || {
+    warn "missing ${HOOK_SRC}"
+    return 0
+  }
+  if [[ -f $HOOK_DST ]] && cmp -s "$HOOK_SRC" "$HOOK_DST"; then
+    return 0
+  fi
+  command -v omarchy >/dev/null 2>&1 || {
+    warn "omarchy is not on PATH; the post-update hook was not installed"
+    return 0
+  }
+  omarchy hook install post-update "$HOOK_SRC"
+}
+
+# A package symlink, or a copy this script already published, may be replaced.
+# A hand copy and any other foreign link stay put.
+may_manage() {
+  local packaged="$1" live=""
+  [[ -L $LINK ]] || return 1
+  live="$(readlink -f "$LINK" || true)"
+  [[ -n $live ]] || return 1
+  [[ $live == "$(readlink -f "$packaged")" ]] && return 0
+  [[ -f $live/$MARKER ]]
+}
+
+build_copy() {
+  local packaged="$1" dest="$2" tmp="" entry_rel=""
+  tmp="$(mktemp -d "${dest}.building.XXXX")"
+  if ! cp -a --no-preserve=ownership "$packaged/." "$tmp/"; then
+    rm -rf "$tmp"
+    warn "could not copy the packaged voxtype panel; the previous link stays"
+    return 1
+  fi
+  if [[ ! -f $tmp/manifest.json ]]; then
+    rm -rf "$tmp"
+    warn "voxtype settings copy has no manifest; inset skipped"
+    return 1
+  fi
+  entry_rel="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("entryPoints",{}).get("panel") or "")' "$tmp/manifest.json")"
+  if [[ -z $entry_rel || ! -f $tmp/$entry_rel ]]; then
+    rm -rf "$tmp"
+    warn "voxtype settings manifest has no panel entry; inset skipped"
+    return 1
+  fi
+  if ! python3 "$PATCH" apply "$tmp/$(dirname "$entry_rel")" "$(basename "$entry_rel")"; then
+    rm -rf "$tmp"
+    warn "voxtype settings anchors changed; the previous panel stays in place"
+    return 1
+  fi
+  printf '%s\n' "dubhagen.x1fold insets the settings window to the clamshell viewport." > "$tmp/$MARKER"
+  if [[ -d $dest ]]; then
+    local live=""
+    [[ -L $LINK ]] && live="$(readlink -f "$LINK" || true)"
+    if [[ -n $live && $live == "$(readlink -f "$dest" || true)" ]]; then
+      rm -rf "$tmp"
+      warn "voxtype settings copy is incomplete and live; inset skipped"
+      return 1
+    fi
+    rm -rf "$dest"
+  fi
+  mv "$tmp" "$dest"
+}
+
+prune_old() {
+  local keep="$1" d
+  [[ -d $TREE_ROOT ]] || return 0
+  for d in "$TREE_ROOT"/*; do
+    [[ -e $d ]] || continue
+    [[ $(basename "$d") == "$keep" ]] && continue
+    if [[ -f $d/$MARKER || $(basename "$d") == *.building.* ]]; then
+      rm -rf "$d"
+    fi
+  done
+}
+
+restore_packaged() {
+  local packaged="" live="" d
+  packaged="$(packaged_dir || true)"
+  if [[ -L $LINK ]]; then
+    live="$(readlink -f "$LINK" || true)"
+    if [[ -n $live && -f $live/$MARKER ]]; then
+      if [[ -n $packaged && -d $packaged ]]; then
+        ln -sfn "$packaged" "$LINK"
+        log "restored packaged voxtype settings"
+      else
+        rm -f "$LINK"
+        log "removed the voxtype settings link; the packaged panel is not installed"
+      fi
+    fi
+  fi
+  if [[ -d $TREE_ROOT ]]; then
+    for d in "$TREE_ROOT"/*; do
+      [[ -e $d ]] || continue
+      if [[ -f $d/$MARKER || $(basename "$d") == *.building.* ]]; then
+        rm -rf "$d"
+      fi
+    done
+    rmdir "$TREE_ROOT" 2>/dev/null || true
+  fi
+  if [[ -f $HOOK_DST ]]; then
+    rm -f "$HOOK_DST"
+    log "removed the voxtype settings post-update hook"
+  fi
+}
+
+refresh() {
+  local packaged="" hash="" dest="" live=""
+  [[ -f $PATCH ]] || {
+    warn "missing ${PATCH}"
+    exit 1
+  }
+  packaged="$(packaged_dir || true)"
+  if [[ -z $packaged ]]; then
+    return 0
+  fi
+  if ! may_manage "$packaged"; then
+    if [[ -e $LINK ]]; then
+      log "voxtype settings path is not the package link; clamshell inset skipped"
+    fi
+    return 0
+  fi
+  install_hook
+  hash="$(tree_hash "$packaged")"
+  dest="${TREE_ROOT}/${hash}"
+  mkdir -p "$TREE_ROOT"
+  if [[ ! -f $dest/$MARKER ]]; then
+    build_copy "$packaged" "$dest" || return 0
+  fi
+  live=""
+  [[ -L $LINK ]] && live="$(readlink -f "$LINK" || true)"
+  if [[ -n $live && $live == "$(readlink -f "$dest")" ]]; then
+    prune_old "$hash"
+    log "voxtype settings inset is current"
+    return 0
+  fi
+  ln -sfn "$dest" "$LINK"
+  prune_old "$hash"
+  log "voxtype settings inset → ${LINK}"
+  if (( RESTART_SHELL )); then
+    if ! omarchy restart shell; then
+      warn "inset is in place; restart the Omarchy shell to load it"
+    fi
+  fi
+}
+
+if (( RESTORE )); then
+  restore_packaged
+  exit 0
+fi
+
+refresh

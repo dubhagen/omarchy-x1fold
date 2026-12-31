@@ -96,14 +96,14 @@ hl.define_submap("x1fold-ss", "reset", function()
     description = "X1 Fold: unpark bar then close screensaver",
     dont_inhibit = true,
   })
+  -- click, not a drag. Hyprland 0.57 rejects mouse=true on a click bind
+  -- ("hl.bind: mouse is exclusive").
   hl.bind("mouse:272", hl.dsp.exec_cmd(x1fold .. " dismiss-screensaver"), {
     description = "X1 Fold: dismiss screensaver",
-    mouse = true,
     click = true,
   })
   hl.bind("mouse:273", hl.dsp.exec_cmd(x1fold .. " dismiss-screensaver"), {
     description = "X1 Fold: dismiss screensaver",
-    mouse = true,
     click = true,
   })
 end)

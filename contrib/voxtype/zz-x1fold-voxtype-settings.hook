@@ -1,0 +1,8 @@
+#!/bin/bash
+# Rebuild the clamshell inset on Voxtype settings when the packaged panel
+# changed. An unchanged package does not reload the shell.
+set -euo pipefail
+
+script="${HOME}/.config/omarchy/plugins/dubhagen.x1fold/contrib/voxtype/refresh-settings"
+[[ -x $script ]] || exit 0
+exec "$script" --restart-shell

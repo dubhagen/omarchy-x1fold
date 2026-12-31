@@ -1,0 +1,53 @@
+#!/bin/bash
+# mkinitcpio install hook: after omarchy-splash has copied Splash.qml into
+# the image, bias the logo and the disk-unlock field into the top half of a
+# portrait panel. The packaged theme is left alone, so a theme update still
+# supplies the file this hook patches. A landscape output stays centered.
+
+build() {
+	local qml="$BUILDROOT/usr/lib/omarchy-splash/ui/Splash.qml"
+	if [[ ! -f $qml ]]; then
+		warning "x1fold-splash: no Omarchy splash UI in this image; the unlock prompt stays centered"
+		return 0
+	fi
+	if ! python3 - "$qml" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text()
+marker = "x1fold: on a portrait panel the folio keyboard covers the lower half"
+if marker in text:
+    sys.exit(0)
+
+old = """    anchors.centerIn: parent
+    // Narrower than the logo on a portrait screen at scale 2.
+"""
+new = """    anchors.horizontalCenter: parent.horizontalCenter
+    // x1fold: on a portrait panel the folio keyboard covers the lower half
+    // at boot. Center the logo and the field under it (40px gap, 48px tall)
+    // in the top half. A landscape output stays vertically centered.
+    y: parent.height > parent.width
+         ? Math.max(24, (parent.height / 2 - (height + 88)) / 2)
+         : (parent.height - height) / 2
+    // Narrower than the logo on a portrait screen at scale 2.
+"""
+if old not in text:
+    sys.stderr.write(
+        "x1fold-splash: Splash.qml logo anchor changed; unlock prompt stays centered\n"
+    )
+    sys.exit(2)
+path.write_text(text.replace(old, new, 1))
+PY
+	then
+		warning "x1fold-splash: could not bias the unlock prompt; it stays centered"
+	fi
+}
+
+help() {
+	cat <<HELPEOF
+On a portrait panel, place the Omarchy disk-unlock logo and password in
+the top half so a folio keyboard on the glass does not cover them.
+Run this hook after omarchy-splash.
+HELPEOF
+}
