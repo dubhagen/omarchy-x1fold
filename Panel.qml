@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import qs.Ui
@@ -169,6 +170,23 @@ Panel {
 
   Component.onCompleted: root.refresh()
 
+  // The card hangs from the top bar. Clamshell's mask starts at the visible
+  // edge, and the stock fit uses the whole screen, so the card runs past it.
+  readonly property int foldCardCap: {
+    var screen = panel.screen
+    if (!screen || (!root.clamshell && !root.oskOn))
+      return 0
+    if (String(screen.name || "").indexOf("eDP") !== 0)
+      return 0
+    var cover = root.clamshell
+      ? Math.max(0, Math.round(screen.height * root.coverRatio) + root.overlapPx)
+      : 0
+    var keys = root.oskOn ? (screen.height >= screen.width ? 520 : 400) : 0
+    var usable = screen.height - cover - keys
+    var chrome = panel.barThickness + panel.gap + panel.margin
+    return Math.max(160, Math.round(usable - chrome))
+  }
+
   KeyboardPanel {
     id: panel
     anchorItem: root.anchorItem
@@ -177,7 +195,7 @@ Panel {
     open: root.opened
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(460))
-    contentHeight: panel.fittedContentHeight(column.implicitHeight)
+    contentHeight: panel.fittedContentHeight(column.implicitHeight, root.foldCardCap)
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -193,10 +211,23 @@ Panel {
         else if (t === "t" || t === "T") root.run(["tablet"])
       }
 
+      Flickable {
+        id: scroller
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: column.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        interactive: contentHeight > height + 1
+        ScrollBar.vertical: ScrollBar {
+          policy: scroller.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+        }
+
       Column {
         id: column
-        width: parent.width
-        spacing: Style.space(16)
+        width: scroller.width
+        spacing: Style.space(12)
 
         PanelHero {
           width: parent.width
@@ -422,6 +453,7 @@ Panel {
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
         }
+      }
       }
     }
   }
