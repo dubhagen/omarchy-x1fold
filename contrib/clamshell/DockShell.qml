@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import "DockAppSearch.js" as AppSearch
 
 // A cloned dock is not a first-party service, so the host gives it a scoped
@@ -111,10 +112,10 @@ Item {
     try { entry = DesktopEntries.byId(id) } catch (e) {}
     var command = root.terminalCommand(entry)
     if (command.length > 0) {
-      Util.execDetached("omarchy-launch-tui " + command.map(function (word) { return Util.shellQuote(word) }).join(" "))
+      Util.execArgv(["omarchy-launch-tui"].concat(command))
       return
     }
-    Util.execDetached("uwsm-app -- gtk-launch " + Util.shellQuote(id + ".desktop"))
+    Util.execArgv(["uwsm-app", "--", "gtk-launch", "--", id + ".desktop"])
     name = name || ""
   }
 
@@ -122,7 +123,7 @@ Item {
     var id = String(desktopId || "")
     if (!id)
       return
-    Util.execDetached(Util.shellQuote(root.omarchyPath + "/bin/omarchy-remove-launcher-entry") + " " + Util.shellQuote(id) + " " + Util.shellQuote(String(name || id)))
+    Util.execArgv([root.omarchyPath + "/bin/omarchy-remove-launcher-entry", id, String(name || id)])
   }
 
   function startHiddenScan() {
