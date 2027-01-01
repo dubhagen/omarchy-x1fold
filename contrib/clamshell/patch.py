@@ -244,6 +244,15 @@ DOCK_PATCH = """  // dubhagen.x1fold: dock-shell
   }
   // dubhagen.x1fold: dock-shell end
 """
+DOCK_AUTOHIDE_MARK = "dubhagen.x1fold: floating dock"
+DOCK_AUTOHIDE_STOCK = """  readonly property bool autohide: !!dock && (dock.visibility === "hidden" || fullscreenMode === 1 || (dock.visibility === "first-app" && occupied))
+"""
+DOCK_AUTOHIDE_PATCH = """  // dubhagen.x1fold: floating dock
+  // A floating workspace has no tiles to hand the apps out, so the dock stays
+  // out there even when visibility is "hidden" or "first-app". Those settings
+  // still tuck it on a tiled workspace. A maximized window tucks it on either.
+  readonly property bool autohide: !!dock && (fullscreenMode === 1 || (!floating && (dock.visibility === "hidden" || (dock.visibility === "first-app" && occupied))))
+"""
 
 
 def fail(msg: str) -> None:
@@ -339,6 +348,14 @@ def patch_dock(clone_dir: Path, here: Path) -> None:
         dock.write_text(text)
     shutil.copy2(shell_src, clone_dir / "DockShell.qml")
     shutil.copy2(search_src, clone_dir / "DockAppSearch.js")
+    window = clone_dir / "DockWindow.qml"
+    if not window.is_file():
+        fail(f"entry point missing: {window}")
+    wtext = window.read_text()
+    if DOCK_AUTOHIDE_MARK not in wtext:
+        if DOCK_AUTOHIDE_STOCK not in wtext:
+            fail("could not find the dock autohide line in DockWindow.qml")
+        window.write_text(wtext.replace(DOCK_AUTOHIDE_STOCK, DOCK_AUTOHIDE_PATCH, 1))
 
 
 def unpatch_dock(clone_dir: Path) -> None:
@@ -349,6 +366,13 @@ def unpatch_dock(clone_dir: Path) -> None:
             if DOCK_PATCH not in text:
                 fail("dock shell patch is present but does not match; refusing to revert")
             dock.write_text(text.replace(DOCK_PATCH, DOCK_STOCK, 1))
+    window = clone_dir / "DockWindow.qml"
+    if window.is_file():
+        wtext = window.read_text()
+        if DOCK_AUTOHIDE_MARK in wtext:
+            if DOCK_AUTOHIDE_PATCH not in wtext:
+                fail("floating dock patch is present but does not match; refusing to revert")
+            window.write_text(wtext.replace(DOCK_AUTOHIDE_PATCH, DOCK_AUTOHIDE_STOCK, 1))
     (clone_dir / "DockShell.qml").unlink(missing_ok=True)
     (clone_dir / "DockAppSearch.js").unlink(missing_ok=True)
 
