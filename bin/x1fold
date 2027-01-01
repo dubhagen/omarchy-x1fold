@@ -1381,6 +1381,12 @@ def close_screensaver_windows() -> None:
             continue
         sel = window_selector(addr)
         dispatch_lua(f'hl.dsp.window.close({{ window = "{sel}" }})')
+    # The layer-shell saver has no window to close. SIGTERM is the exit it
+    # already handles, and it restores the cursor on the way out.
+    run(
+        ["pkill", "-TERM", "-f", "[/]usr/lib/omarchy-screensaver/omarchy-screensaver"],
+        check=False,
+    )
 
 
 def wait_screensaver_gone(timeout: float = 0.4) -> None:
@@ -2388,11 +2394,17 @@ def screensaver_running() -> bool:
     try:
         clients = json.loads(run(["hyprctl", "clients", "-j"], check=False).stdout or "[]")
     except (json.JSONDecodeError, FileNotFoundError):
-        return False
+        clients = []
     for client in clients:
         if str(client.get("class") or "") == SCREENSAVER_CLASS:
             return True
-    return False
+    # The current saver is a layer, not a window. Its comm is longer than
+    # the 15-character process name, so match the binary path.
+    found = run(
+        ["pgrep", "-f", "[/]usr/lib/omarchy-screensaver/omarchy-screensaver"],
+        check=False,
+    )
+    return found.returncode == 0
 
 
 def monitor_matches(state: dict, mon: dict) -> bool:

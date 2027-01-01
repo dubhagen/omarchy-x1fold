@@ -7,6 +7,9 @@ hl.layer_rule({ match = { namespace = "dubhagen-x1fold-ss-dismiss" }, no_anim = 
 -- other Top surface that uses the default order.
 hl.layer_rule({ match = { namespace = "^dubhagen-x1fold-osk-mask$" }, no_anim = true, animation = "none", order = 10 })
 hl.layer_rule({ match = { namespace = "^wvkbd$" }, no_anim = true, order = 0 })
+-- The saver is a layer anchored to the whole output. No slide across the keys
+-- while the inset plugin configures it to the visible half.
+hl.layer_rule({ match = { namespace = "^org%.omarchy%.screensaver$" }, no_anim = true, animation = "none" })
 
 -- Default is Omarchy's covering-fullscreen + slide. Clamshell apply()
 -- evals this named rule to a half-panel float; leaving tablet as
@@ -207,6 +210,15 @@ local x1fold_dwt_file = io.open(x1fold_dwt, "rb")
 if x1fold_dwt_file then
   x1fold_dwt_file:close()
   hl.plugin.load(x1fold_dwt)
+end
+
+-- Layer rules cannot resize the screensaver. This hook sets its bottom margin
+-- so Hyprland configures the overlay to the visible half. A missing .so is skipped.
+local x1fold_ss = (os.getenv("HOME") or "") .. "/.config/omarchy/plugins/dubhagen.x1fold/contrib/screensaver/x1fold-screensaver.so"
+local x1fold_ss_file = io.open(x1fold_ss, "rb")
+if x1fold_ss_file then
+  x1fold_ss_file:close()
+  hl.plugin.load(x1fold_ss)
 end
 
 -- place() centers on the full monitor after it subtracts the reserved box.

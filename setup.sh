@@ -514,6 +514,23 @@ build_dwt_plugin() {
   log "touchpad typing pause → $out"
 }
 
+# The screensaver is a full-output layer. This .so gives it a bottom margin
+# while clamshell is on, which is the size Hyprland then configures.
+build_screensaver_plugin() {
+  local src="$REPO/contrib/screensaver/inset.cpp"
+  local out="$REPO/contrib/screensaver/x1fold-screensaver.so"
+  if ! command -v g++ >/dev/null || ! pkg-config --exists hyprland; then
+    warn "screensaver inset not built (need g++ and hyprland headers)"
+    rm -f "$out"
+    return 0
+  fi
+  # shellcheck disable=SC2046
+  g++ -shared -fPIC -fno-gnu-unique -std=c++26 \
+    $(pkg-config --cflags hyprland) \
+    -o "$out" "$src"
+  log "screensaver inset → $out"
+}
+
 DWT_QUIRKS_DIR="${HOME}/.local/share/x1fold/libinput-quirks"
 UWSM_ENV="${HOME}/.config/uwsm/env-hyprland"
 UWSM_MARK_BEGIN="# dubhagen.x1fold: begin"
@@ -606,6 +623,7 @@ install_desktop() {
   mkdir -p "${HOME}/.config/libinput"
   install -m 644 "$REPO/contrib/libinput-x1fold.quirks" "${HOME}/.config/libinput/local-overrides.quirks"
   build_dwt_plugin
+  build_screensaver_plugin
   install_dwt_quirks
   strip_gtk_css_block
   merge_menu "$MENU"

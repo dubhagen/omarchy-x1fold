@@ -26,6 +26,7 @@ Item {
   property string statusIcon: "󰹑"
   property string pendingCommand: ""
   property var screensaverWindows: ({})
+  property int screensaverLayers: 0
   property bool barHiddenByUs: false
   property bool pendingBarSync: false
   property bool ssDismissArmed: false
@@ -239,9 +240,32 @@ Item {
   }
 
   function screensaverOpen() {
+    if (root.screensaverLayers > 0)
+      return true
     var n = 0
     for (var key in root.screensaverWindows) if (root.screensaverWindows[key]) n++
     return n > 0
+  }
+
+  function screensaverLayer(up) {
+    if (up) {
+      root.screensaverLayers = root.screensaverLayers + 1
+      root.ssDismissing = false
+      root.ssDismissArmed = false
+      root.ssSawIdle = false
+      ssArmTimer.restart()
+      ssProc.command = [root.script, "osk", "park"]
+      ssProc.running = true
+      return
+    }
+    root.screensaverLayers = Math.max(0, root.screensaverLayers - 1)
+    if (root.screensaverOpen())
+      return
+    root.ssDismissArmed = false
+    if (!root.ssDismissing) {
+      ssProc.command = [root.script, "osk", "unpark"]
+      ssProc.running = true
+    }
   }
 
   function hostRoot() {
@@ -980,6 +1004,11 @@ Item {
       }
     } else if (name === "openlayer" || name === "createlayer") {
       root.requestOverlayConstrain()
+      if (data.indexOf(root.screensaverClass) !== -1)
+        root.screensaverLayer(true)
+    } else if (name === "closelayer") {
+      if (data.indexOf(root.screensaverClass) !== -1)
+        root.screensaverLayer(false)
     }
   }
 
