@@ -31,6 +31,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -2599,6 +2600,10 @@ def cmd_osk(state: dict, token: str) -> int:
         hide_osk_surface()
         return 0
     if key in {"unpark", "restore"}:
+        # The screensaver is a layer and leaves the pointer hidden on the way
+        # out. This unpark is what the shell runs when that layer closes.
+        if not screensaver_running():
+            restore_cursor_after_screensaver()
         if state.get("osk") and not screensaver_running():
             show_osk_surface()
         return 0
@@ -2645,7 +2650,44 @@ def cmd_tablet(state: dict) -> int:
     return 0
 
 
+DAEMON_LOCK = STATE_DIR / "daemon.lock"
+
+
+def take_daemon_lock():
+    """One posture daemon. A shell restart orphans the previous one, so a new
+    start asks that process to exit and takes the lock.
+    """
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    fh = DAEMON_LOCK.open("a+")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fh.seek(0)
+        pid_txt = fh.read().strip()
+        fh.close()
+        if pid_txt.isdigit() and int(pid_txt) != os.getpid():
+            try:
+                os.kill(int(pid_txt), signal.SIGTERM)
+            except OSError:
+                pass
+            time.sleep(0.3)
+        fh = DAEMON_LOCK.open("a+")
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("x1fold daemon already running", file=sys.stderr)
+            return None
+    fh.seek(0)
+    fh.truncate()
+    fh.write(str(os.getpid()))
+    fh.flush()
+    return fh
+
+
 def cmd_daemon(_state: dict) -> int:
+    lock = take_daemon_lock()
+    if lock is None:
+        return 0
     try:
         persist_pen_mouse_default()
     except SystemExit:
@@ -2673,15 +2715,20 @@ def cmd_daemon(_state: dict) -> int:
     folio_nodes = folio_input_nodes()
     folio_reveal_at = 0.0
     refresh_dwt_timeout()
+    # A shell restart can kill the process that would have shown the pointer
+    # again after the screensaver. The saver itself leaves it hidden.
+    if not screensaver_running():
+        restore_cursor_after_screensaver()
     while True:
         nodes = folio_input_nodes()
         if nodes != folio_nodes:
-            appeared = bool(nodes) and not folio_nodes
+            # A reconnect can be over before the next poll sees an empty set,
+            # and that reconnect emits keys that hide the pointer.
             folio_nodes = nodes
-            if appeared:
+            if nodes:
                 folio_reveal_at = time.monotonic() + 0.8
                 refresh_dwt_timeout()
-            elif not nodes:
+            else:
                 folio_reveal_at = 0.0
         pen_hold.sync(pen_mouse_wanted())
         now = time.monotonic()
@@ -2795,6 +2842,7 @@ def cmd_daemon(_state: dict) -> int:
         if saw_screensaver:
             saw_screensaver = False
             resume_until = now + 4.0
+            restore_cursor_after_screensaver()
             try:
                 with locked_state() as state:
                     apply(state, quiet=True)
