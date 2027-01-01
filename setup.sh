@@ -708,6 +708,10 @@ if [[ ${X1FOLD_SETUP_ONLY:-} == polkit ]]; then
   install_owned_clone omarchy.polkit overlay PolkitAgent.qml
   exit 0
 fi
+if [[ ${X1FOLD_SETUP_ONLY:-} == dock ]]; then
+  install_owned_clone omarchy.dock overlay AppGrid.qml
+  exit 0
+fi
 
 log "installing ${PLUGIN_ID} from $REPO"
 install_plugin_link

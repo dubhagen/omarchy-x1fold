@@ -19,6 +19,9 @@ Item {
   property var desktopHiddenIds: ({})
 
   signal appsChanged()
+  // The app grid closes when removal has to finish in a terminal. This stand-in
+  // never starts that path, so the signal stays quiet.
+  signal removalNeedsTerminal()
 
   function parseDock(raw) {
     try {
@@ -81,6 +84,18 @@ Item {
   }
 
   function refreshIcons() {}
+
+  // The grid asks for package versions as it opens. This stand-in has no
+  // package index, so the version line stays blank and the grid still opens.
+  function refreshVersions() {}
+
+  function version(entry) {
+    return ""
+  }
+
+  function dockClickMode(desktopId) {
+    return ""
+  }
 
   function terminalCommand(entry) {
     if (!entry || !entry.runInTerminal)
